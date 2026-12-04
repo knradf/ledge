@@ -64,6 +64,15 @@ final class NowPlayingStore: ObservableObject {
         queue.async { self.startStream() }
     }
 
+    /// When Ledge quits. media-control doesn't notice its reader is gone, so
+    /// without this every restart left one running for good.
+    func stop() {
+        queue.sync {
+            stopped = true
+            process?.terminate()
+        }
+    }
+
     /// Installed later from Terminal: picked up the next time Ledge becomes
     /// active (e.g. opening its Settings), no restart needed.
     private var watchingForInstall = false
@@ -126,11 +135,12 @@ final class NowPlayingStore: ObservableObject {
     /// quick deaths in a row; a stream that ran a while resets it
     private var failures = 0
     private var wakeObserver: Any?
+    private var stopped = false
     /// 5 s, 10 s, 20 s, 40 s, then it waits for the Mac to wake
     static let maxFailures = 5
 
     private func startStream() {
-        guard let binary, process == nil else { return }
+        guard let binary, process == nil, !stopped else { return }
         let startedAt = Date()
         let process = Process()
         process.executableURL = URL(fileURLWithPath: binary)

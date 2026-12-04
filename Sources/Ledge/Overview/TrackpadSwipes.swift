@@ -20,8 +20,12 @@ final class TrackpadSwipes {
 
     private var devices: [UnsafeMutableRawPointer] = []
     private var deviceList: CFArray?
-    var isRunning: Bool { !devices.isEmpty }
+    /// Ledge handles the swipes. Kept apart from the devices: after sleep
+    /// there can briefly be no trackpad, and swipes must come back with it.
+    private var wanted = false
     private var wakeObserver: Any?
+    private var trackpadWatch: IONotificationPortRef?
+    private var trackpadIterators: [io_iterator_t] = []
 
     // touch thread only. Kept to a few numbers: this runs for every frame
     // while three fingers are down, so it allocates nothing.
@@ -47,16 +51,43 @@ final class TrackpadSwipes {
     static let flickDistance: Float = 0.04
     static let flickSpeed: Float = 0.6
 
-    @discardableResult
-    func start() -> Bool {
-        guard devices.isEmpty else { return true }
+    func start() {
+        guard !wanted else { return }
+        wanted = true
+        attach()
+
+        // trackpads stop reporting after sleep until they're started again
+        if wakeObserver == nil {
+            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                self?.reattach()
+            }
+        }
+        watchTrackpads()
+    }
+
+    /// Stops reading the trackpad entirely (when Paneru handles the swipes).
+    func stop() {
+        wanted = false
+        detach()
+    }
+
+    private func reattach() {
+        guard wanted else { return }
+        detach()
+        attach()
+    }
+
+    private func attach() {
+        guard devices.isEmpty else { return }
         guard let api = MultitouchAPI.shared else {
             NSLog("Ledge: MultitouchSupport isn't available, three-finger swipes are off")
-            return false
+            return
         }
         Self.current = self
         // kept (never released): the devices in it must outlive the callbacks
-        guard let list = api.createList()?.takeUnretainedValue() else { return false }
+        guard let list = api.createList()?.takeUnretainedValue() else { return }
         deviceList = list
         for index in 0..<CFArrayGetCount(list) {
             guard let device = CFArrayGetValueAtIndex(list, index) else { continue }
@@ -66,22 +97,34 @@ final class TrackpadSwipes {
             devices.append(pointer)
         }
         NSLog("Ledge: listening for three-finger swipes on \(devices.count) trackpad(s)")
-
-        // trackpads stop reporting after sleep until they're started again
-        if wakeObserver == nil {
-            wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
-                forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
-            ) { [weak self] _ in
-                guard let self, self.isRunning else { return }
-                self.stop()
-                self.start()
-            }
-        }
-        return !devices.isEmpty
     }
 
-    /// Stops reading the trackpad entirely (when Paneru handles the swipes).
-    func stop() {
+    /// macOS tears the trackpad down around sleep and brings it back a bit
+    /// later, and a Magic Trackpad can connect any time. IOKit says when one
+    /// appears or goes away, so the device list is read again then.
+    private func watchTrackpads() {
+        guard trackpadWatch == nil, let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        trackpadWatch = port
+        CFRunLoopAddSource(CFRunLoopGetMain(), IONotificationPortGetRunLoopSource(port).takeUnretainedValue(), .defaultMode)
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        let changed: IOServiceMatchingCallback = { context, iterator in
+            // drained or IOKit stops reporting
+            while case let service = IOIteratorNext(iterator), service != 0 { IOObjectRelease(service) }
+            guard let context else { return }
+            let swipes = Unmanaged<TrackpadSwipes>.fromOpaque(context).takeUnretainedValue()
+            NSLog("Ledge: trackpads changed")
+            swipes.reattach()
+        }
+        for kind in [kIOFirstMatchNotification, kIOTerminatedNotification] {
+            var iterator: io_iterator_t = 0
+            IOServiceAddMatchingNotification(port, kind, IOServiceMatching("AppleMultitouchDevice"), changed, context, &iterator)
+            // arms the notification; the trackpads already there need no reattach
+            while case let service = IOIteratorNext(iterator), service != 0 { IOObjectRelease(service) }
+            trackpadIterators.append(iterator)
+        }
+    }
+
+    private func detach() {
         if let api = MultitouchAPI.shared {
             for device in devices {
                 api.unregister(device, contactCallback)

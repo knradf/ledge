@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.29
+
+- Three-finger swipes come back after sleep even when the trackpad wakes up later than the Mac, and
+  pick up a Magic Trackpad connected while Ledge runs
+- Ledge no longer leaves a media-control process running every time it quits or restarts
+- The log says which app's window made the bar hide for full screen, and when it came back
+
 ## 0.28
 
 - Settings → Shortcuts: every Paneru keyboard shortcut, plus the overview's, built around one Super

@@ -86,6 +86,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateCancel
     }
 
+    func applicationWillTerminate(_ notification: Notification) {
+        NowPlayingStore.shared.stop()
+    }
+
     /// Two Ledges both act on every swipe and click (on 2026-11-17 a copy
     /// opened from Finder outlived every restart and swiped the old way).
     /// The newest one wins: a restart always leaves exactly one.

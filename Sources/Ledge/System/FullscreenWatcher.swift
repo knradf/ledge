@@ -77,12 +77,19 @@ final class FullscreenWatcher {
                     let display = CGDisplayBounds(screen.displayID)  // same top-left coordinates as window bounds
                     if bounds.minX <= display.minX + 1, bounds.minY <= display.minY + 1,
                        bounds.maxX >= display.maxX - 1, bounds.maxY >= display.maxY - 1 {
+                        if !covered.contains(screen.displayID) {
+                            let name = info[kCGWindowName as String] as? String ?? ""
+                            NSLog("Ledge: hiding the bar on display \(screen.displayID): \(front.bundleIdentifier ?? "?") window \"\(name)\" at \(bounds)")
+                        }
                         now.insert(screen.displayID)
                     }
                 }
             }
         }
         if now != covered {
+            if !covered.subtracting(now).isEmpty {
+                NSLog("Ledge: showing the bar again (front: \(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "?"))")
+            }
             covered = now
             onChange?(now)
         }

@@ -30,4 +30,10 @@ app.mainMenu = {
     app.windowsMenu = windowMenu
     return main
 }()
+// launchd stops Ledge with SIGTERM, which would end it on the spot. Quit
+// properly instead, so applicationWillTerminate can stop media-control.
+signal(SIGTERM, SIG_IGN)
+let terminateSignal = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+terminateSignal.setEventHandler { NSApp.terminate(nil) }
+terminateSignal.resume()
 app.run()
